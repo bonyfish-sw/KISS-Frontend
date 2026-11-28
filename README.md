@@ -21,7 +21,7 @@ Edit `.env` before starting. `.env` is gitignored so later secrets are not commi
 | --- | --- |
 | `WEB_CONTENT_DIR` | Host directory mounted as the site document root |
 | `WEB_CONTENT_MODE` | `ro` (default) or `rw` |
-| `HTTP_BIND`, `HTTP_PORT` | Where the site is published |
+| `HTTP_BIND`, `HTTP_PORT` | Host address and port nginx listens on |
 | `SERVER_NAME` | nginx `server_name` (`_` accepts any host) |
 | `TZ` | Log timestamps, PHP `date.timezone`, and the stats report |
 | `PHP_VERSION` | `php:<version>-fpm-alpine` and the PHP version mise installs |
@@ -29,7 +29,7 @@ Edit `.env` before starting. `.env` is gitignored so later secrets are not commi
 | `COMPOSE_VERSION` | Compose CLI version mise installs |
 | `NGINX_LOG_DIR` | Host path of the nginx access and error logs |
 | `COMPOSE_PROFILES` | Set to `analytics` to enable stats; leave empty to disable |
-| `ANALYTICS_BIND`, `ANALYTICS_PORT` | Where the stats page is published |
+| `ANALYTICS_BIND`, `ANALYTICS_PORT` | Host address and port the stats page listens on |
 | `ANALYTICS_DATA_DIR` | Host path of the generated HTML report |
 | `ANALYTICS_REFRESH_SECONDS` | How often the report is rebuilt, from 1 to 60 |
 | `COMPOSE_PROJECT_NAME` | Compose project name |
@@ -60,6 +60,12 @@ mise run up
 
 `mise install` downloads a prebuilt PHP CLI at `PHP_VERSION` and Docker Compose `COMPOSE_VERSION`. The site runs the official `php:<PHP_VERSION>-fpm-alpine` image, so the CLI and the container stay on the same PHP version. Docker Engine itself is not installed by mise. `mise run up` runs the pinned `docker-compose` CLI.
 
+## Network
+
+nginx, PHP-FPM, GoAccess, and the stats server share the host network namespace. nginx listens on `HTTP_BIND:HTTP_PORT`. The stats server listens on `ANALYTICS_BIND:ANALYTICS_PORT`. PHP-FPM listens on `127.0.0.1:9000` only, and nginx proxies `.php` there.
+
+A private container network would make Docker set `net.ipv4.ip_unprivileged_port_start` while each container is created. Opening that sysctl fails on daemons where `/proc/sys` is restricted, including some rootless and nested setups, and the container never starts. Host networking does not create that private network namespace, so the sysctl is not set.
+
 ## Open the site
 
 With the defaults in `.env.example`:
@@ -68,7 +74,7 @@ With the defaults in `.env.example`:
 http://localhost:8080/
 ```
 
-The published port is `HTTP_PORT`. The scheme is HTTP. Terminate TLS in front of this port if the site needs HTTPS.
+The listen port is `HTTP_PORT`. The scheme is HTTP. Terminate TLS in front of this port if the site needs HTTPS.
 
 Check the server without using the content directory:
 
@@ -126,7 +132,7 @@ mise.toml                        PHP and Compose CLI versions from .env
 .env.example                     operator settings
 public/                          default document root (placeholder only)
 docker/nginx/                    nginx config for the site
-docker/php/                      PHP-FPM settings and health check
+docker/php/                      PHP-FPM settings, listen address, and health check
 docker/goaccess/                 log parser
 docker/analytics/                nginx config for the stats page
 ```
