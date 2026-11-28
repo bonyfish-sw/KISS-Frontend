@@ -1,10 +1,20 @@
-# Frontend-only PHP. nginx serves files and proxies .php to PHP-FPM.
-# Visitor stats are optional (profile "analytics") and stay on this host.
+# Frontend-only PHP. nginx serves files and proxies .php to PHP-FPM on
+# 127.0.0.1:9000. Visitor stats are optional (profile "analytics").
+# FTP upload into WEB_CONTENT_DIR is optional (profile "ftp").
+#
+# Every service uses the host network. A private network makes the daemon set
+# net.ipv4.ip_unprivileged_port_start while runc creates the container, and
+# that open is denied where /proc/sys is restricted (rootless and some nested
+# daemons). The container then never starts. Host networking has no private
+# netns, so the daemon does not set the sysctl. Listen addresses below are
+# host addresses: HTTP_BIND:HTTP_PORT for the site and ANALYTICS_BIND:ANALYTICS_PORT
+# for the stats page.
 
 services:
   php:
     image: php:${PHP_VERSION}-fpm-alpine
     restart: unless-stopped
+    network_mode: host
     init: true
     security_opt:
       - no-new-privileges:true
@@ -18,6 +28,7 @@ services:
     volumes:
       - "${WEB_CONTENT_DIR}:/var/www/html:${WEB_CONTENT_MODE}"
       - ./docker/php/conf.d/frontend.ini:/usr/local/etc/php/conf.d/frontend.ini:ro
+      - ./docker/php/zzz-listen.conf:/usr/local/etc/php-fpm.d/zzz-listen.conf:ro
       - ./docker/php/entrypoint.sh:/usr/local/bin/frontend-entrypoint.sh:ro
       - ./docker/php/healthz.php:/var/www/healthz.php:ro
     entrypoint: ["sh", "/usr/local/bin/frontend-entrypoint.sh"]
@@ -31,6 +42,7 @@ services:
   web:
     image: ${NGINX_IMAGE}
     restart: unless-stopped
+    network_mode: host
     init: true
     security_opt:
       - no-new-privileges:true
@@ -38,19 +50,21 @@ services:
     depends_on:
       php:
         condition: service_healthy
-    ports:
-      - "${HTTP_BIND}:${HTTP_PORT}:80"
     environment:
       TZ: ${TZ}
       SERVER_NAME: ${SERVER_NAME}
-      NGINX_ENVSUBST_FILTER: ^SERVER_NAME$$
+      HTTP_BIND: ${HTTP_BIND}
+      HTTP_PORT: ${HTTP_PORT}
+      NGINX_ENVSUBST_FILTER: ^(SERVER_NAME|HTTP_BIND|HTTP_PORT)$$
     volumes:
       - "${WEB_CONTENT_DIR}:/var/www/html:${WEB_CONTENT_MODE}"
       - "${NGINX_LOG_DIR}:/var/log/nginx"
       - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./docker/nginx/templates:/etc/nginx/templates:ro
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/healthz.php"]
+      test:
+        - CMD-SHELL
+        - 'addr="$$HTTP_BIND"; if [ "$$addr" = 0.0.0.0 ]; then addr=127.0.0.1; fi; curl -fsS "http://$$addr:$$HTTP_PORT/healthz.php"'
       interval: 10s
       timeout: 3s
       retries: 5
@@ -60,6 +74,7 @@ services:
     image: ${GOACCESS_IMAGE}
     profiles: ["analytics"]
     restart: unless-stopped
+    network_mode: host
     init: true
     security_opt:
       - no-new-privileges:true
@@ -88,6 +103,7 @@ services:
     image: ${NGINX_IMAGE}
     profiles: ["analytics"]
     restart: unless-stopped
+    network_mode: host
     init: true
     security_opt:
       - no-new-privileges:true
@@ -95,15 +111,51 @@ services:
     depends_on:
       goaccess:
         condition: service_healthy
-    ports:
-      - "${ANALYTICS_BIND}:${ANALYTICS_PORT}:80"
     environment:
       TZ: ${TZ}
+      ANALYTICS_BIND: ${ANALYTICS_BIND}
+      ANALYTICS_PORT: ${ANALYTICS_PORT}
+      NGINX_ENVSUBST_FILTER: ^(ANALYTICS_BIND|ANALYTICS_PORT)$$
     volumes:
       - "${ANALYTICS_DATA_DIR}/html:/usr/share/nginx/html:ro"
-      - ./docker/analytics/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./docker/analytics/default.conf.template:/etc/nginx/templates/default.conf.template:ro
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/"]
+      test:
+        - CMD-SHELL
+        - 'addr="$$ANALYTICS_BIND"; if [ "$$addr" = 0.0.0.0 ]; then addr=127.0.0.1; fi; curl -fsS "http://$$addr:$$ANALYTICS_PORT/"'
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  ftp:
+    image: ${FTP_IMAGE}
+    profiles: ["ftp"]
+    restart: unless-stopped
+    network_mode: host
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    environment:
+      TZ: ${TZ}
+      FTP_BIND: ${FTP_BIND}
+      FTP_PORT: ${FTP_PORT}
+      FTP_PASV_ADDRESS: ${FTP_PASV_ADDRESS}
+      FTP_PASV_MIN: ${FTP_PASV_MIN}
+      FTP_PASV_MAX: ${FTP_PASV_MAX}
+      FTP_USER: ${FTP_USER}
+      FTP_PASSWORD: ${FTP_PASSWORD}
+      FTP_UID: ${FTP_UID}
+      FTP_GID: ${FTP_GID}
+    entrypoint: ["sh", "/usr/local/bin/ftp-entrypoint.sh"]
+    volumes:
+      # Read-write even when WEB_CONTENT_MODE is ro. nginx and PHP keep their own mount.
+      - "${WEB_CONTENT_DIR}:/srv/web"
+      - ./docker/ftp/entrypoint.sh:/usr/local/bin/ftp-entrypoint.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'addr="$$FTP_BIND"; if [ "$$addr" = 0.0.0.0 ]; then addr=127.0.0.1; fi; printf "QUIT\r\n" | nc -w 3 "$$addr" "$$FTP_PORT" | grep -q "^220 "'
       interval: 10s
       timeout: 3s
       retries: 5
