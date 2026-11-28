@@ -1,1 +1,132 @@
 # kiss-frontend
+
+HTTP server for a PHP frontend. nginx serves the files and PHP-FPM runs `.php` scripts. There is no application backend and no database.
+
+Visitor stats are computed on this machine from the nginx access log. Nothing is sent to a third-party analytics service.
+
+## Prerequisites
+
+- Docker Engine, with permission to use the daemon
+- The Docker Compose plugin (`docker compose`), or [mise](https://mise.jdx.dev/) if you want the pinned Compose CLI and local PHP
+
+## Configure
+
+```sh
+cp .env.example .env
+```
+
+Edit `.env` before starting. `.env` is gitignored so later secrets are not committed.
+
+| Key | What it changes |
+| --- | --- |
+| `WEB_CONTENT_DIR` | Host directory mounted as the site document root |
+| `WEB_CONTENT_MODE` | `ro` (default) or `rw` |
+| `HTTP_BIND`, `HTTP_PORT` | Where the site is published |
+| `SERVER_NAME` | nginx `server_name` (`_` accepts any host) |
+| `TZ` | Log timestamps, PHP `date.timezone`, and the stats report |
+| `PHP_VERSION` | `php:<version>-fpm-alpine` and the PHP version mise installs |
+| `NGINX_IMAGE`, `GOACCESS_IMAGE` | Web and analytics image tags |
+| `COMPOSE_VERSION` | Compose CLI version mise installs |
+| `NGINX_LOG_DIR` | Host path of the nginx access and error logs |
+| `COMPOSE_PROFILES` | Set to `analytics` to enable stats; leave empty to disable |
+| `ANALYTICS_BIND`, `ANALYTICS_PORT` | Where the stats page is published |
+| `ANALYTICS_DATA_DIR` | Host path of the generated HTML report |
+| `ANALYTICS_REFRESH_SECONDS` | How often the report is rebuilt, from 1 to 60 |
+| `COMPOSE_PROJECT_NAME` | Compose project name |
+
+## Content directory
+
+This repository does not contain a website. `WEB_CONTENT_DIR` defaults to `./public`, which has a single placeholder page. Point it at your site's document root, either a path relative to this repository or an absolute path on the host. The directory is mounted into nginx and PHP-FPM. It is not copied into an image.
+
+Files and directories need to be readable by the nginx and PHP users in the containers. `644` for files and `755` for directories is enough. The mount is read-only unless you set `WEB_CONTENT_MODE=rw`. PHP sessions use the container's `/tmp` and do not need the content directory to be writable.
+
+Requests for an existing file are served as-is. Requests for an existing `.php` file are executed. Anything else returns 404. There is no front controller.
+
+## Start
+
+From this repository, with Docker Compose already installed:
+
+```sh
+docker compose up -d --wait
+```
+
+Or install the pinned tools and start with mise:
+
+```sh
+mise trust
+mise install
+mise run up
+```
+
+`mise install` downloads a prebuilt PHP CLI at `PHP_VERSION` and Docker Compose `COMPOSE_VERSION`. The site runs the official `php:<PHP_VERSION>-fpm-alpine` image, so the CLI and the container stay on the same PHP version. Docker Engine itself is not installed by mise. `mise run up` runs the pinned `docker-compose` CLI.
+
+## Open the site
+
+With the defaults in `.env.example`:
+
+```text
+http://localhost:8080/
+```
+
+The published port is `HTTP_PORT`. The scheme is HTTP. Terminate TLS in front of this port if the site needs HTTPS.
+
+Check the server without using the content directory:
+
+```sh
+curl -fsS "http://127.0.0.1:${HTTP_PORT}/healthz.php"
+```
+
+## Visitor stats
+
+Stats are on by default (`COMPOSE_PROFILES=analytics`). nginx writes a combined access log to `NGINX_LOG_DIR/access.log`. A GoAccess container rereads that file every `ANALYTICS_REFRESH_SECONDS` and writes a self-contained HTML report to `ANALYTICS_DATA_DIR/html/index.html`. A second nginx container serves that file.
+
+With the defaults, on the server itself:
+
+```text
+http://127.0.0.1:7890/
+```
+
+The page reloads on its own. The report lists visitors, URLs, status codes, referrers, user agents, and bandwidth. It includes client IP addresses. The default bind is `127.0.0.1`, so it is not published on the public interface.
+
+From your workstation, tunnel the stats port and open the same URL locally:
+
+```sh
+ssh -L 7890:127.0.0.1:7890 user@your-server
+```
+
+Use the host port you set in `ANALYTICS_PORT`. Setting `ANALYTICS_BIND=0.0.0.0` exposes the report on the network.
+
+Health checks are not written to the access log. The stack does not rotate logs. To rotate them, move `access.log` aside and reopen nginx:
+
+```sh
+docker compose exec web nginx -s reopen
+```
+
+To turn stats off, set `COMPOSE_PROFILES=` in `.env` and run:
+
+```sh
+docker compose up -d --wait --remove-orphans
+```
+
+The access log is still written. Raw lines are in `NGINX_LOG_DIR/access.log`.
+
+## Stop
+
+```sh
+docker compose down
+```
+
+`mise run down` does the same with the pinned CLI.
+
+## Layout
+
+```text
+compose.yaml                     nginx, php-fpm, and the analytics profile
+mise.toml                        PHP and Compose CLI versions from .env
+.env.example                     operator settings
+public/                          default document root (placeholder only)
+docker/nginx/                    nginx config for the site
+docker/php/                      PHP-FPM settings and health check
+docker/goaccess/                 log parser
+docker/analytics/                nginx config for the stats page
+```
