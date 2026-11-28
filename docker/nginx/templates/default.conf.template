@@ -1,5 +1,5 @@
 server {
-    listen ${HTTP_BIND}:${HTTP_PORT};
+    include /etc/nginx/http-listen.conf;
     server_name ${SERVER_NAME};
     root /var/www/html;
     index index.php index.html;

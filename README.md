@@ -67,19 +67,31 @@ mise run up
 
 ## Network
 
-nginx, PHP-FPM, GoAccess, and the stats server share the host network namespace. nginx listens on `HTTP_BIND:HTTP_PORT`. The stats server listens on `ANALYTICS_BIND:ANALYTICS_PORT`. PHP-FPM listens on `127.0.0.1:9000` only, and nginx proxies `.php` there.
+nginx, PHP-FPM, GoAccess, and the stats server share the host network namespace. nginx listens on `HTTP_BIND:HTTP_PORT`. When `HTTP_BIND` is `0.0.0.0`, it also listens on IPv6 `[::]` so other hosts can connect with either address family. Any other `HTTP_BIND`, including `127.0.0.1`, is that address only. The stats server listens on `ANALYTICS_BIND:ANALYTICS_PORT`. PHP-FPM listens on `127.0.0.1:9000` only, and nginx proxies `.php` there. FTP listens on `FTP_BIND:FTP_PORT`. Analytics and FTP default to `127.0.0.1`.
 
 A private container network would make Docker set `net.ipv4.ip_unprivileged_port_start` while each container is created. Opening that sysctl fails on daemons where `/proc/sys` is restricted, including some rootless and nested setups, and the container never starts. Host networking does not create that private network namespace, so the sysctl is not set.
 
 ## Open the site
 
-With the defaults in `.env.example`:
+With the defaults in `.env.example`, on this machine:
 
 ```text
 http://localhost:8080/
 ```
 
 The listen port is `HTTP_PORT`. The scheme is HTTP. Terminate TLS in front of this port if the site needs HTTPS.
+
+`HTTP_BIND=0.0.0.0` accepts connections from other machines. Use this machine's address and `HTTP_PORT`:
+
+```text
+http://<host>:8080/
+```
+
+`SERVER_NAME=_` is the catch-all, so a raw IP in the Host header is served. nginx listens on every IPv4 interface (`0.0.0.0`) and, when IPv6 is available, on `[::]`.
+
+The stack uses the host network. Docker does not publish `HTTP_PORT` and does not add a firewall accept rule for it. Allow `HTTP_PORT` on the host firewall (for example `ufw allow 8080/tcp` or the firewalld equivalent) and in any cloud security group.
+
+`HTTP_BIND=127.0.0.1` listens on `127.0.0.1` only. Analytics and FTP stay on `127.0.0.1` unless you change `ANALYTICS_BIND` or `FTP_BIND`.
 
 Check the server without using the content directory:
 
@@ -164,7 +176,7 @@ compose.yaml                     nginx, PHP-FPM, and the analytics and ftp profi
 mise.toml                        PHP and Compose CLI versions from .env
 .env.example                     operator settings
 public/                          default document root (placeholder only)
-docker/nginx/                    nginx config for the site
+docker/nginx/                    nginx config and listen-address entrypoint
 docker/php/                      PHP-FPM settings, listen address, and health check
 docker/goaccess/                 log parser
 docker/analytics/                nginx config for the stats page

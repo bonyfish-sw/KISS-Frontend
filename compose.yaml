@@ -8,7 +8,10 @@
 # daemons). The container then never starts. Host networking has no private
 # netns, so the daemon does not set the sysctl. Listen addresses below are
 # host addresses: HTTP_BIND:HTTP_PORT for the site and ANALYTICS_BIND:ANALYTICS_PORT
-# for the stats page.
+# for the stats page. HTTP_BIND=0.0.0.0 also listens on IPv6 [::]. Any other
+# HTTP_BIND, including 127.0.0.1, is that address only. Analytics and FTP stay
+# on 127.0.0.1 unless their own bind settings change. Host networking does not
+# add a firewall accept rule for HTTP_PORT.
 
 services:
   php:
@@ -55,12 +58,15 @@ services:
       SERVER_NAME: ${SERVER_NAME}
       HTTP_BIND: ${HTTP_BIND}
       HTTP_PORT: ${HTTP_PORT}
-      NGINX_ENVSUBST_FILTER: ^(SERVER_NAME|HTTP_BIND|HTTP_PORT)$$
+      NGINX_ENVSUBST_FILTER: ^SERVER_NAME$$
+    entrypoint: ["sh", "/usr/local/bin/nginx-entrypoint.sh"]
+    command: ["nginx", "-g", "daemon off;"]
     volumes:
       - "${WEB_CONTENT_DIR}:/var/www/html:${WEB_CONTENT_MODE}"
       - "${NGINX_LOG_DIR}:/var/log/nginx"
       - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./docker/nginx/templates:/etc/nginx/templates:ro
+      - ./docker/nginx/entrypoint.sh:/usr/local/bin/nginx-entrypoint.sh:ro
     healthcheck:
       test:
         - CMD-SHELL
