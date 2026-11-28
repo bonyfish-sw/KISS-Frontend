@@ -25,13 +25,18 @@ Edit `.env` before starting. `.env` is gitignored so later secrets are not commi
 | `SERVER_NAME` | nginx `server_name` (`_` accepts any host) |
 | `TZ` | Log timestamps, PHP `date.timezone`, and the stats report |
 | `PHP_VERSION` | `php:<version>-fpm-alpine` and the PHP version mise installs |
-| `NGINX_IMAGE`, `GOACCESS_IMAGE` | Web and analytics image tags |
+| `NGINX_IMAGE`, `GOACCESS_IMAGE`, `FTP_IMAGE` | Web, analytics, and FTP image tags |
 | `COMPOSE_VERSION` | Compose CLI version mise installs |
 | `NGINX_LOG_DIR` | Host path of the nginx access and error logs |
-| `COMPOSE_PROFILES` | Set to `analytics` to enable stats; leave empty to disable |
+| `COMPOSE_PROFILES` | `analytics` enables stats, `ftp` enables upload; comma-separate them, or leave empty |
 | `ANALYTICS_BIND`, `ANALYTICS_PORT` | Host address and port the stats page listens on |
 | `ANALYTICS_DATA_DIR` | Host path of the generated HTML report |
 | `ANALYTICS_REFRESH_SECONDS` | How often the report is rebuilt, from 1 to 60 |
+| `FTP_BIND`, `FTP_PORT` | Host address and port of the FTP control connection |
+| `FTP_PASV_ADDRESS` | Address clients open for passive data connections |
+| `FTP_PASV_MIN`, `FTP_PASV_MAX` | Inclusive passive port range bound on the host |
+| `FTP_USER`, `FTP_PASSWORD` | Upload account. The password cannot contain a vertical bar or whitespace |
+| `FTP_UID`, `FTP_GID` | Owner of `WEB_CONTENT_DIR` and of files created over FTP |
 | `COMPOSE_PROJECT_NAME` | Compose project name |
 
 ## Content directory
@@ -108,13 +113,41 @@ Health checks are not written to the access log. The stack does not rotate logs.
 docker compose exec web nginx -s reopen
 ```
 
-To turn stats off, set `COMPOSE_PROFILES=` in `.env` and run:
+To turn stats off, remove `analytics` from `COMPOSE_PROFILES` and run:
 
 ```sh
 docker compose up -d --wait --remove-orphans
 ```
 
 The access log is still written. Raw lines are in `NGINX_LOG_DIR/access.log`.
+
+## Upload files
+
+FTP is on when `ftp` is listed in `COMPOSE_PROFILES`. The example `.env` includes it. To turn it on later, add `ftp` to that list and start the stack again. Uploads are written into `WEB_CONTENT_DIR`, the same directory nginx and PHP serve. nginx and PHP keep the `WEB_CONTENT_MODE` mount. The FTP service mounts that directory read-write.
+
+The server is `delfer/alpine-ftp-server` (Alpine, vsftpd 3.0.5, pinned by digest in `FTP_IMAGE`). It listens on `FTP_BIND:FTP_PORT`. The default is `127.0.0.1:2121`.
+
+Clients have to use passive mode. vsftpd answers the control connection, then tells the client to open a second connection to `FTP_PASV_ADDRESS` on one port in `FTP_PASV_MIN`–`FTP_PASV_MAX` (default `127.0.0.1`, ports `30000`–`30010`). The stack uses the host network, so those ports are bound on the host. They are not remapped by Docker. Leave the control port and the whole passive range free.
+
+`FTP_PASV_ADDRESS` must be an address the client can actually open. The default matches a client on this machine. If you set `FTP_BIND` to an address other machines can reach, set `FTP_PASV_ADDRESS` to that same address and allow `FTP_PORT` plus the passive range through the host firewall. Replace `FTP_PASSWORD` before doing that. The example value `change-me` is only for a server bound to localhost. The password cannot contain `|` or whitespace.
+
+`FTP_UID` and `FTP_GID` (default `1000:1000`) own the `WEB_CONTENT_DIR` directory so the account can create files. Files already there keep their owners. New files are mode `644`, which nginx and PHP can read.
+
+From this machine, with the example settings:
+
+```sh
+curl --ftp-pasv -T page.html "ftp://127.0.0.1:2121/page.html" --user "upload:change-me"
+```
+
+`curl` is asked for passive mode explicitly. FileZilla's passive setting and `ftp -p` are the same thing. Active mode is not configured: the server would have to connect back to the client, and that is not set up.
+
+The uploaded file is served at `http://127.0.0.1:${HTTP_PORT}/page.html`.
+
+To turn FTP off, remove `ftp` from `COMPOSE_PROFILES` and run:
+
+```sh
+docker compose up -d --wait --remove-orphans
+```
 
 ## Stop
 
@@ -127,7 +160,7 @@ docker compose down
 ## Layout
 
 ```text
-compose.yaml                     nginx, php-fpm, and the analytics profile
+compose.yaml                     nginx, PHP-FPM, and the analytics and ftp profiles
 mise.toml                        PHP and Compose CLI versions from .env
 .env.example                     operator settings
 public/                          default document root (placeholder only)
@@ -135,4 +168,5 @@ docker/nginx/                    nginx config for the site
 docker/php/                      PHP-FPM settings, listen address, and health check
 docker/goaccess/                 log parser
 docker/analytics/                nginx config for the stats page
+docker/ftp/                      upload server entrypoint
 ```
