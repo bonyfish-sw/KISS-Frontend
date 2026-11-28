@@ -1,0 +1,7 @@
+# Operator config. Copy .env.example to .env. Do not commit secrets.
+.env
+.env.*
+!.env.example
+
+# Nginx access logs and the on-host analytics report.
+data/

@@ -1,0 +1,39 @@
+# Versions live in .env so Compose and mise stay on the same PHP and Compose CLI.
+# Copy .env.example to .env before running mise.
+
+[env]
+_.file = ".env"
+
+# The default PHP backend compiles from source. This alias downloads a prebuilt
+# CLI at the same version as the php-fpm image.
+[tool_alias]
+php = "github:nunomaduro/static-php-builds"
+
+[tools]
+php = "{{ env.PHP_VERSION | default(value='8.5.13') }}"
+docker-compose = "{{ env.COMPOSE_VERSION | default(value='5.8.1') }}"
+
+[tasks.up]
+description = "Start the frontend stack with the pinned Compose CLI"
+dir = "{{ config_root }}"
+run = "docker-compose up -d --wait --remove-orphans"
+
+[tasks.down]
+description = "Stop the frontend stack"
+dir = "{{ config_root }}"
+run = "docker-compose down"
+
+[tasks.ps]
+description = "Show stack status"
+dir = "{{ config_root }}"
+run = "docker-compose ps"
+
+[tasks.logs]
+description = "Follow stack logs"
+dir = "{{ config_root }}"
+run = "docker-compose logs -f"
+
+[tasks.config]
+description = "Render the Compose configuration"
+dir = "{{ config_root }}"
+run = "docker-compose config"

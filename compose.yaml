@@ -1,0 +1,110 @@
+# Frontend-only PHP. nginx serves files and proxies .php to PHP-FPM.
+# Visitor stats are optional (profile "analytics") and stay on this host.
+
+services:
+  php:
+    image: php:${PHP_VERSION}-fpm-alpine
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    logging: &default-logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - "${WEB_CONTENT_DIR}:/var/www/html:${WEB_CONTENT_MODE}"
+      - ./docker/php/conf.d/frontend.ini:/usr/local/etc/php/conf.d/frontend.ini:ro
+      - ./docker/php/entrypoint.sh:/usr/local/bin/frontend-entrypoint.sh:ro
+      - ./docker/php/healthz.php:/var/www/healthz.php:ro
+    entrypoint: ["sh", "/usr/local/bin/frontend-entrypoint.sh"]
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  web:
+    image: ${NGINX_IMAGE}
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    depends_on:
+      php:
+        condition: service_healthy
+    ports:
+      - "${HTTP_BIND}:${HTTP_PORT}:80"
+    environment:
+      TZ: ${TZ}
+      SERVER_NAME: ${SERVER_NAME}
+      NGINX_ENVSUBST_FILTER: ^SERVER_NAME$$
+    volumes:
+      - "${WEB_CONTENT_DIR}:/var/www/html:${WEB_CONTENT_MODE}"
+      - "${NGINX_LOG_DIR}:/var/log/nginx"
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./docker/nginx/templates:/etc/nginx/templates:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/healthz.php"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  goaccess:
+    image: ${GOACCESS_IMAGE}
+    profiles: ["analytics"]
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    stop_grace_period: 15s
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      ANALYTICS_REFRESH_SECONDS: ${ANALYTICS_REFRESH_SECONDS}
+    entrypoint: ["sh", "/entrypoint.sh"]
+    volumes:
+      - ./docker/goaccess/entrypoint.sh:/entrypoint.sh:ro
+      - ./docker/goaccess/goaccess.conf:/srv/config/goaccess.conf:ro
+      - "${NGINX_LOG_DIR}:/srv/logs:ro"
+      - "${ANALYTICS_DATA_DIR}/html:/srv/report"
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /srv/report/index.html"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  analytics:
+    image: ${NGINX_IMAGE}
+    profiles: ["analytics"]
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    depends_on:
+      goaccess:
+        condition: service_healthy
+    ports:
+      - "${ANALYTICS_BIND}:${ANALYTICS_PORT}:80"
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - "${ANALYTICS_DATA_DIR}/html:/usr/share/nginx/html:ro"
+      - ./docker/analytics/default.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
