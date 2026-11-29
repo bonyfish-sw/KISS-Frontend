@@ -25,10 +25,10 @@ Edit `.env` before starting. `.env` is gitignored so later secrets are not commi
 | `SERVER_NAME` | nginx `server_name` (`_` accepts any host) |
 | `TZ` | Log timestamps, PHP `date.timezone`, and the stats report |
 | `PHP_VERSION` | `php:<version>-fpm-alpine` and the PHP version mise installs |
-| `NGINX_IMAGE`, `GOACCESS_IMAGE`, `FTP_IMAGE` | Web, analytics, and FTP image tags |
+| `NGINX_IMAGE`, `GOACCESS_IMAGE`, `FTP_IMAGE`, `SFTP_IMAGE` | Web, analytics, FTP, and the local SFTP image tag |
 | `COMPOSE_VERSION` | Compose CLI version mise installs |
 | `NGINX_LOG_DIR` | Host path of the nginx access and error logs |
-| `COMPOSE_PROFILES` | `analytics` enables stats, `ftp` enables upload; comma-separate them, or leave empty |
+| `COMPOSE_PROFILES` | `analytics` enables stats, `ftp` enables FTP, `sftp` enables SFTP; comma-separate them, or leave empty |
 | `ANALYTICS_BIND`, `ANALYTICS_PORT` | Host address and port the stats page listens on |
 | `ANALYTICS_DATA_DIR` | Host path of the generated HTML report |
 | `ANALYTICS_REFRESH_SECONDS` | How often the report is rebuilt, from 1 to 60 |
@@ -37,6 +37,12 @@ Edit `.env` before starting. `.env` is gitignored so later secrets are not commi
 | `FTP_PASV_MIN`, `FTP_PASV_MAX` | Inclusive passive port range bound on the host |
 | `FTP_USER`, `FTP_PASSWORD` | Upload account. The password cannot contain a vertical bar or whitespace |
 | `FTP_UID`, `FTP_GID` | Owner of `WEB_CONTENT_DIR` and of files created over FTP |
+| `SFTP_ALPINE_IMAGE` | Pinned Alpine base of the SFTP image Compose builds |
+| `SFTP_BIND`, `SFTP_PORT` | Host address and port of OpenSSH SFTP. The default port is `2222`, not `22` |
+| `SFTP_USER`, `SFTP_PASSWORD` | Upload account. The password cannot contain whitespace. Empty when using only a key |
+| `SFTP_PUBLIC_KEY` | One OpenSSH public key line, quoted. Empty when using only a password |
+| `SFTP_UID`, `SFTP_GID` | Owner of `WEB_CONTENT_DIR` and of files created over SFTP |
+| `SFTP_HOST_KEY_DIR` | Host path where SFTP host keys are generated and reused |
 | `COMPOSE_PROJECT_NAME` | Compose project name |
 
 ## Content directory
@@ -67,7 +73,7 @@ mise run up
 
 ## Network
 
-nginx, PHP-FPM, GoAccess, and the stats server share the host network namespace. nginx listens on `HTTP_BIND:HTTP_PORT`. When `HTTP_BIND` is `0.0.0.0`, it also listens on IPv6 `[::]` so other hosts can connect with either address family. Any other `HTTP_BIND`, including `127.0.0.1`, is that address only. The stats server listens on `ANALYTICS_BIND:ANALYTICS_PORT`. PHP-FPM listens on `127.0.0.1:9000` only, and nginx proxies `.php` there. FTP listens on `FTP_BIND:FTP_PORT`. Analytics and FTP default to `127.0.0.1`.
+nginx, PHP-FPM, GoAccess, the stats server, FTP, and SFTP share the host network namespace. nginx listens on `HTTP_BIND:HTTP_PORT`. When `HTTP_BIND` is `0.0.0.0`, it also listens on IPv6 `[::]` so other hosts can connect with either address family. Any other `HTTP_BIND`, including `127.0.0.1`, is that address only. The stats server listens on `ANALYTICS_BIND:ANALYTICS_PORT`. PHP-FPM listens on `127.0.0.1:9000` only, and nginx proxies `.php` there. FTP listens on `FTP_BIND:FTP_PORT`. SFTP listens on `SFTP_BIND:SFTP_PORT`. The SFTP default port is `2222`, not `22`, so it does not take the host's administrative SSH port. Analytics, FTP, and SFTP default to `127.0.0.1`. `SFTP_BIND=0.0.0.0` listens on every IPv4 interface and, when IPv6 is available, on `[::]`.
 
 A private container network would make Docker set `net.ipv4.ip_unprivileged_port_start` while each container is created. Opening that sysctl fails on daemons where `/proc/sys` is restricted, including some rootless and nested setups, and the container never starts. Host networking does not create that private network namespace, so the sysctl is not set.
 
@@ -91,7 +97,7 @@ http://<host>:8080/
 
 The stack uses the host network. Docker does not publish `HTTP_PORT` and does not add a firewall accept rule for it. Allow `HTTP_PORT` on the host firewall (for example `ufw allow 8080/tcp` or the firewalld equivalent) and in any cloud security group.
 
-`HTTP_BIND=127.0.0.1` listens on `127.0.0.1` only. Analytics and FTP stay on `127.0.0.1` unless you change `ANALYTICS_BIND` or `FTP_BIND`.
+`HTTP_BIND=127.0.0.1` listens on `127.0.0.1` only. Analytics, FTP, and SFTP stay on `127.0.0.1` unless you change `ANALYTICS_BIND`, `FTP_BIND`, or `SFTP_BIND`.
 
 Check the server without using the content directory:
 
@@ -135,7 +141,7 @@ The access log is still written. Raw lines are in `NGINX_LOG_DIR/access.log`.
 
 ## Upload files
 
-FTP is on when `ftp` is listed in `COMPOSE_PROFILES`. The example `.env` includes it. To turn it on later, add `ftp` to that list and start the stack again. Uploads are written into `WEB_CONTENT_DIR`, the same directory nginx and PHP serve. nginx and PHP keep the `WEB_CONTENT_MODE` mount. The FTP service mounts that directory read-write.
+FTP is on when `ftp` is listed in `COMPOSE_PROFILES`. The example `.env` includes `ftp` and `sftp`. To turn FTP on later, add `ftp` to that list and start the stack again. Uploads are written into `WEB_CONTENT_DIR`, the same directory nginx and PHP serve. nginx and PHP keep the `WEB_CONTENT_MODE` mount. The FTP service mounts that directory read-write.
 
 The server is `delfer/alpine-ftp-server` (Alpine, vsftpd 3.0.5, pinned by digest in `FTP_IMAGE`). It listens on `FTP_BIND:FTP_PORT`. The default is `127.0.0.1:2121`.
 
@@ -161,6 +167,46 @@ To turn FTP off, remove `ftp` from `COMPOSE_PROFILES` and run:
 docker compose up -d --wait --remove-orphans
 ```
 
+## Upload files over SFTP
+
+SFTP is on when `sftp` is listed in `COMPOSE_PROFILES`. The example `.env` includes it. To turn it on later, add `sftp` to that list and start the stack again. This is OpenSSH SFTP, not FTP. The `ftp` profile stays as it is.
+
+Compose builds the image from `docker/sftp` (`SFTP_ALPINE_IMAGE`, Alpine OpenSSH) and tags it `SFTP_IMAGE`. The first start pulls that Alpine base. The server listens on `SFTP_BIND:SFTP_PORT`. The default is `127.0.0.1:2222`.
+
+The port is 2222, not 22. The stack uses the host network, so sshd binds that port on the host. Port 22 is where the machine's own SSH daemon usually listens for administration. Using it here would collide with that daemon. 2222 is the usual alternate, and it is not a privileged port.
+
+The account is chrooted. Its login directory is `WEB_CONTENT_DIR`, so a file you put there is served at the same path on the site. nginx and PHP keep the `WEB_CONTENT_MODE` mount. The SFTP service mounts that directory read-write.
+
+`SFTP_BIND=127.0.0.1` accepts connections on loopback only. `SFTP_BIND=0.0.0.0` listens on every IPv4 interface and, when IPv6 is available, on `[::]`. Any other address is that address only. SFTP uses one TCP connection. There is no passive port range. Host networking does not open the firewall. Allow `SFTP_PORT` before clients on other machines connect. Replace `SFTP_PASSWORD` before doing that. The example value `change-me` is only for a server bound to localhost.
+
+Set `SFTP_PASSWORD`, `SFTP_PUBLIC_KEY`, or both. `SFTP_PUBLIC_KEY` is one OpenSSH public key line (`ssh-ed25519`, `ssh-rsa`, or `ecdsa-sha2-*`). Quote it in `.env`. Leave it empty to use only the password. Clear `SFTP_PASSWORD` to use only the key. The password cannot contain whitespace. Do not commit a real password. `.env` is gitignored.
+
+`SFTP_UID` and `SFTP_GID` (default `1000:1000`) own the `WEB_CONTENT_DIR` directory so the account can create files. Files already there keep their owners. New files are created with umask `022`, so a normal upload is mode `644`, which nginx and PHP can read.
+
+Host keys are generated on first start in `SFTP_HOST_KEY_DIR` (default `./data/sftp`, gitignored with the rest of `data/`) and reused after a restart. The first client connection is asked to trust that key.
+
+From this machine, with the example settings:
+
+```sh
+sftp -P 2222 -o StrictHostKeyChecking=accept-new upload@127.0.0.1
+```
+
+The password is `change-me`. At the `sftp>` prompt, `put page.html` writes `WEB_CONTENT_DIR/page.html`.
+
+The uploaded file is served at `http://127.0.0.1:${HTTP_PORT}/page.html`.
+
+With your public key in `SFTP_PUBLIC_KEY` and `SFTP_PASSWORD` empty:
+
+```sh
+sftp -P 2222 -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes upload@127.0.0.1
+```
+
+To turn SFTP off, remove `sftp` from `COMPOSE_PROFILES` and run:
+
+```sh
+docker compose up -d --wait --remove-orphans
+```
+
 ## Stop
 
 ```sh
@@ -172,7 +218,7 @@ docker compose down
 ## Layout
 
 ```text
-compose.yaml                     nginx, PHP-FPM, and the analytics and ftp profiles
+compose.yaml                     nginx, PHP-FPM, and the analytics, ftp, and sftp profiles
 mise.toml                        PHP and Compose CLI versions from .env
 .env.example                     operator settings
 public/                          default document root (placeholder only)
@@ -180,5 +226,6 @@ docker/nginx/                    nginx config and listen-address entrypoint
 docker/php/                      PHP-FPM settings, listen address, and health check
 docker/goaccess/                 log parser
 docker/analytics/                nginx config for the stats page
-docker/ftp/                      upload server entrypoint
+docker/ftp/                      FTP upload server entrypoint
+docker/sftp/                     SFTP image and entrypoint
 ```
