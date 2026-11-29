@@ -6,7 +6,7 @@ kind: agents
 
 kiss-frontend is an HTTP server for a PHP frontend. nginx serves files and PHP-FPM runs `.php` scripts. There is no application backend, no database, and no front controller. Visitor stats are computed on this machine from the nginx access log. Nothing is sent to a third-party analytics service.
 
-Human setup, ports, and profile behavior are in `README.md`. Operator settings are in `.env.example`. Copy that file to `.env` before starting. `.env` is gitignored. Do not commit it, and do not commit a real `FTP_PASSWORD`.
+Human setup, ports, and profile behavior are in `README.md`. Operator settings are in `.env.example`. Copy that file to `.env`, and copy `ftp-users.example` to the path in `FTP_USERS_FILE`, before starting. `.env` and that accounts file are gitignored. Do not commit them.
 
 ## Commands
 
@@ -58,11 +58,11 @@ PHP-FPM listens on `127.0.0.1:9000` only. nginx proxies an existing `.php` file 
 
 `analytics` rebuilds an HTML report from `NGINX_LOG_DIR/access.log` every `ANALYTICS_REFRESH_SECONDS` (1 to 60) and serves it on `ANALYTICS_BIND:ANALYTICS_PORT`. The default bind is loopback. The report includes client IP addresses.
 
-`ftp` is passive-mode vsftpd into `WEB_CONTENT_DIR`. `FTP_PASSWORD` cannot contain `|` or whitespace. `FTP_UID` and `FTP_GID` must not be 0. `FTP_PASV_ADDRESS` must be an address the client can open. The example password `change-me` is only for a server bound to localhost.
+`ftp` is passive-mode vsftpd into `WEB_CONTENT_DIR`. Accounts are lines in the file named by `FTP_USERS_FILE`: `user:password[:uid[:directory]]`. `directory` is relative to `WEB_CONTENT_DIR`. When `uid` is omitted, the first free id from 1000 upward is used, and the group id matches it. `uid` must not be 0. A password may contain only letters, digits, and `.` `_` `@` `%` `+` `=` `,` `-` `!`. `FTP_PASV_ADDRESS` must be an address the client can open. The example password `change-me` is only for a server bound to localhost.
 
 ## Conventions
 
 - Entrypoints are POSIX `sh` and start with `set -eu`.
 - PHP uses `declare(strict_types=1);`.
-- `data/` (logs and the stats report) is gitignored.
+- `data/` (logs and the stats report) and the default accounts file `ftp-users` are gitignored.
 - Image tags live in `.env.example`. Do not add a database, an application framework, or a third-party analytics client.

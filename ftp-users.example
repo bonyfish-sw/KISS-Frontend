@@ -1,0 +1,12 @@
+# FTP accounts. One per line. Copy this file to the path in FTP_USERS_FILE
+# (default ./ftp-users) and replace the password. Do not commit that copy.
+#
+# user:password[:uid[:directory]]
+# directory is relative to WEB_CONTENT_DIR. Omit it to use that directory.
+# Omit uid to assign the first free id from 1000 upward. The group id matches uid.
+# To set a directory and let the server choose the uid, leave the uid empty:
+#   user:password::directory
+# A password may contain only letters, digits, and . _ @ % + = , - !
+#
+# editor:change-me:1001:editors
+upload:change-me

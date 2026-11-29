@@ -149,14 +149,13 @@ services:
       FTP_PASV_ADDRESS: ${FTP_PASV_ADDRESS}
       FTP_PASV_MIN: ${FTP_PASV_MIN}
       FTP_PASV_MAX: ${FTP_PASV_MAX}
-      FTP_USER: ${FTP_USER}
-      FTP_PASSWORD: ${FTP_PASSWORD}
-      FTP_UID: ${FTP_UID}
-      FTP_GID: ${FTP_GID}
+      # Host path from .env is the volume source. This is the path inside the container.
+      FTP_USERS_FILE: /etc/ftp/users
     entrypoint: ["sh", "/usr/local/bin/ftp-entrypoint.sh"]
     volumes:
       # Read-write even when WEB_CONTENT_MODE is ro. nginx and PHP keep their own mount.
       - "${WEB_CONTENT_DIR}:/srv/web"
+      - "${FTP_USERS_FILE:?set FTP_USERS_FILE to the accounts file}:/etc/ftp/users:ro"
       - ./docker/ftp/entrypoint.sh:/usr/local/bin/ftp-entrypoint.sh:ro
     healthcheck:
       test:
