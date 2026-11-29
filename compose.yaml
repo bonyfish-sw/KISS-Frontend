@@ -1,17 +1,19 @@
 # Frontend-only PHP. nginx serves files and proxies .php to PHP-FPM on
 # 127.0.0.1:9000. Visitor stats are optional (profile "analytics").
 # FTP upload into WEB_CONTENT_DIR is optional (profile "ftp").
+# SFTP upload into the same directory is optional (profile "sftp").
 #
 # Every service uses the host network. A private network makes the daemon set
 # net.ipv4.ip_unprivileged_port_start while runc creates the container, and
 # that open is denied where /proc/sys is restricted (rootless and some nested
 # daemons). The container then never starts. Host networking has no private
 # netns, so the daemon does not set the sysctl. Listen addresses below are
-# host addresses: HTTP_BIND:HTTP_PORT for the site and ANALYTICS_BIND:ANALYTICS_PORT
-# for the stats page. HTTP_BIND=0.0.0.0 also listens on IPv6 [::]. Any other
-# HTTP_BIND, including 127.0.0.1, is that address only. Analytics and FTP stay
-# on 127.0.0.1 unless their own bind settings change. Host networking does not
-# add a firewall accept rule for HTTP_PORT.
+# host addresses: HTTP_BIND:HTTP_PORT for the site, ANALYTICS_BIND:ANALYTICS_PORT
+# for the stats page, FTP_BIND:FTP_PORT for FTP, and SFTP_BIND:SFTP_PORT for
+# SFTP. HTTP_BIND=0.0.0.0 also listens on IPv6 [::]. SFTP_BIND=0.0.0.0 does
+# the same. Any other bind, including 127.0.0.1, is that address only.
+# Analytics, FTP, and SFTP stay on 127.0.0.1 unless their own bind settings
+# change. Host networking does not add a firewall accept rule for HTTP_PORT.
 
 services:
   php:
@@ -164,5 +166,42 @@ services:
         - 'addr="$$FTP_BIND"; if [ "$$addr" = 0.0.0.0 ]; then addr=127.0.0.1; fi; printf "QUIT\r\n" | nc -w 3 "$$addr" "$$FTP_PORT" | grep -q "^220 "'
       interval: 10s
       timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  sftp:
+    image: ${SFTP_IMAGE}
+    build:
+      context: ./docker/sftp
+      args:
+        ALPINE_IMAGE: ${SFTP_ALPINE_IMAGE}
+    profiles: ["sftp"]
+    restart: unless-stopped
+    network_mode: host
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    environment:
+      TZ: ${TZ}
+      SFTP_BIND: ${SFTP_BIND}
+      SFTP_PORT: ${SFTP_PORT}
+      SFTP_USER: ${SFTP_USER}
+      SFTP_PASSWORD: ${SFTP_PASSWORD:-}
+      SFTP_PUBLIC_KEY: "${SFTP_PUBLIC_KEY:-}"
+      SFTP_UID: ${SFTP_UID}
+      SFTP_GID: ${SFTP_GID}
+    entrypoint: ["sh", "/usr/local/bin/sftp-entrypoint.sh"]
+    volumes:
+      # Read-write even when WEB_CONTENT_MODE is ro. nginx and PHP keep their own mount.
+      - "${WEB_CONTENT_DIR}:/srv/sftp-root/web"
+      - "${SFTP_HOST_KEY_DIR}:/etc/ssh/host"
+      - ./docker/sftp/entrypoint.sh:/usr/local/bin/sftp-entrypoint.sh:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'addr="$$SFTP_BIND"; case "$$addr" in 0.0.0.0|\*|::|\[::\]) addr=127.0.0.1;; esac; nc -q 1 -w 3 "$$addr" "$$SFTP_PORT" </dev/null | grep -q "^SSH-"'
+      interval: 10s
+      timeout: 5s
       retries: 5
       start_period: 5s
