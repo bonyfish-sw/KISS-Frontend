@@ -34,7 +34,7 @@ Edit `.env` and `ftp-users` before starting. Both are gitignored, so passwords a
 | `ANALYTICS_DATA_DIR` | Host path of the generated HTML report |
 | `ANALYTICS_REFRESH_SECONDS` | How often the report is rebuilt, from 1 to 60 |
 | `FTP_BIND`, `FTP_PORT` | Host address and port of the FTP control connection |
-| `FTP_PASV_ADDRESS` | Address clients open for passive data connections |
+| `FTP_PASV_ADDRESS` | IPv4 address or hostname clients open for passive data connections |
 | `FTP_PASV_MIN`, `FTP_PASV_MAX` | Inclusive passive port range bound on the host |
 | `FTP_USERS_FILE` | Host path of the FTP accounts file. One account per line. The file is gitignored |
 | `SFTP_ALPINE_IMAGE` | Pinned Alpine base of the SFTP image Compose builds |
@@ -162,7 +162,7 @@ The server is `delfer/alpine-ftp-server` (Alpine, vsftpd 3.0.5, pinned by digest
 
 Clients have to use passive mode. vsftpd answers the control connection, then tells the client to open a second connection to `FTP_PASV_ADDRESS` on one port in `FTP_PASV_MIN`–`FTP_PASV_MAX` (default `127.0.0.1`, ports `30000`–`30010`). The stack uses the host network, so those ports are bound on the host. They are not remapped by Docker. Leave the control port and the whole passive range free.
 
-`FTP_PASV_ADDRESS` must be an address the client can actually open. The default matches a client on this machine. If you set `FTP_BIND` to an address other machines can reach, set `FTP_PASV_ADDRESS` to that same address and allow `FTP_PORT` plus the passive range through the host firewall. Replace the example password before doing that. `change-me` is only for a server bound to localhost.
+`FTP_PASV_ADDRESS` is an IPv4 address or a hostname. A hostname is resolved to an IPv4 address when the server starts, and the passive reply uses that address. The default `127.0.0.1` matches a client on this machine. If you set `FTP_BIND` to an address other machines can reach, set `FTP_PASV_ADDRESS` to that address, or to a hostname that resolves to it, and allow `FTP_PORT` plus the passive range through the host firewall. Replace the example password before doing that. `change-me` is only for a server bound to localhost.
 
 The account's uid owns its directory, so it can create files. Files already there keep their owners. New files are mode `644`, and an account directory created for a relative path is mode `755`, which nginx and PHP can read. The content root keeps the mode it already has.
 

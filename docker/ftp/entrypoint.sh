@@ -120,6 +120,93 @@ validate_uid() {
     fi
 }
 
+# True when $1 is a dotted IPv4 address. Leading zeros are rejected.
+is_ipv4() {
+    addr=$1
+    case "$addr" in
+        *.*.*.*) ;;
+        *) return 1 ;;
+    esac
+    rest=$addr
+    count=0
+    while [ -n "$rest" ]; do
+        case "$rest" in
+            *.*)
+                octet=${rest%%.*}
+                rest=${rest#*.}
+                ;;
+            *)
+                octet=$rest
+                rest=
+                ;;
+        esac
+        count=$((count + 1))
+        case "$octet" in
+            ''|*[!0-9]*)
+                return 1
+                ;;
+        esac
+        if [ "${#octet}" -gt 3 ]; then
+            return 1
+        fi
+        if [ "${#octet}" -gt 1 ] && [ -z "${octet##0*}" ]; then
+            return 1
+        fi
+        if [ "$octet" -gt 255 ]; then
+            return 1
+        fi
+    done
+    [ "$count" -eq 4 ]
+}
+
+# Prints the IPv4 address clients are told to open. A hostname is resolved
+# with DNS. The first IPv4 answer is used. A numeric address is kept.
+resolve_pasv_address() {
+    name=$1
+    case "$name" in
+        *.) name=${name%.} ;;
+    esac
+    if is_ipv4 "$name"; then
+        printf '%s\n' "$name"
+        return 0
+    fi
+    case "$name" in
+        [0-9]*.[0-9]*.[0-9]*.[0-9]*)
+            fail "FTP_PASV_ADDRESS must be an IPv4 address or a hostname"
+            ;;
+    esac
+    if [ -z "$name" ] || [ "${#name}" -gt 253 ]; then
+        fail "FTP_PASV_ADDRESS must be an IPv4 address or a hostname"
+    fi
+    rest=$name
+    while [ -n "$rest" ]; do
+        case "$rest" in
+            *.*)
+                label=${rest%%.*}
+                rest=${rest#*.}
+                ;;
+            *)
+                label=$rest
+                rest=
+                ;;
+        esac
+        case "$label" in
+            ''|-*|*-|*[!A-Za-z0-9-]*)
+                fail "FTP_PASV_ADDRESS must be an IPv4 address or a hostname"
+                ;;
+        esac
+        if [ "${#label}" -gt 63 ]; then
+            fail "FTP_PASV_ADDRESS must be an IPv4 address or a hostname"
+        fi
+    done
+    lookup=$(getent ahosts "$name" 2>/dev/null) || lookup=
+    resolved=$(printf '%s\n' "$lookup" | awk '$1 ~ /^([0-9]{1,3}\.){3}[0-9]{1,3}$/ { print $1; exit }')
+    if ! is_ipv4 "$resolved"; then
+        fail "FTP_PASV_ADDRESS did not resolve to an IPv4 address"
+    fi
+    printf '%s\n' "$resolved"
+}
+
 # Sets home (/srv/web or /srv/web/<dir>) and dir_key (. for the content root).
 validate_dir() {
     d=$1
@@ -195,9 +282,12 @@ esac
 
 case "$pasv_address" in
     ''|*[[:space:]]*|'|'*)
-        fail "FTP_PASV_ADDRESS must be the address clients use for passive data connections"
+        fail "FTP_PASV_ADDRESS must be an IPv4 address or a hostname"
         ;;
 esac
+if ! pasv_address=$(resolve_pasv_address "$pasv_address"); then
+    exit 1
+fi
 
 require_int FTP_PORT "$port"
 require_int FTP_PASV_MIN "$pasv_min"
@@ -311,6 +401,8 @@ export MIN_PORT="$pasv_min"
 export MAX_PORT="$pasv_max"
 export CONF_listen_address="$bind"
 export CONF_listen_port="$port"
+export CONF_pasv_address="$pasv_address"
+export CONF_pasv_addr_resolve=YES
 export CONF_chroot_local_user=YES
 export CONF_allow_writeable_chroot=YES
 
