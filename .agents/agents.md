@@ -49,7 +49,7 @@ Services in `compose.yaml`:
 
 Every service uses `network_mode: host`. Do not add a Compose network. A private network makes the daemon set `net.ipv4.ip_unprivileged_port_start` while the container is created, and that fails where `/proc/sys` is restricted.
 
-PHP-FPM listens on `127.0.0.1:9000` only. nginx proxies an existing `.php` file there. Any other request for a missing path returns 404.
+PHP-FPM listens on `127.0.0.1` only, at `PHP_FPM_PORT` (default `9000`). nginx proxies an existing `.php` file to that same port. Any other request for a missing path returns 404.
 
 `WEB_CONTENT_DIR` is mounted into nginx and PHP-FPM. It is not copied into an image. The default `./public` is a placeholder page. `WEB_CONTENT_MODE` is `ro` unless it is set to `rw`. The FTP and SFTP services mount the same directory read-write.
 

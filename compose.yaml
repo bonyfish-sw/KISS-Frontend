@@ -1,5 +1,5 @@
 # Frontend-only PHP. nginx serves files and proxies .php to PHP-FPM on
-# 127.0.0.1:9000. Visitor stats are optional (profile "analytics").
+# 127.0.0.1 at PHP_FPM_PORT. Visitor stats are optional (profile "analytics").
 # FTP upload into WEB_CONTENT_DIR is optional (profile "ftp").
 # SFTP upload into the same directory is optional (profile "sftp").
 #
@@ -10,10 +10,11 @@
 # netns, so the daemon does not set the sysctl. Listen addresses below are
 # host addresses: HTTP_BIND:HTTP_PORT for the site, ANALYTICS_BIND:ANALYTICS_PORT
 # for the stats page, FTP_BIND:FTP_PORT for FTP, and SFTP_BIND:SFTP_PORT for
-# SFTP. HTTP_BIND=0.0.0.0 also listens on IPv6 [::]. SFTP_BIND=0.0.0.0 does
-# the same. Any other bind, including 127.0.0.1, is that address only.
-# Analytics, FTP, and SFTP stay on 127.0.0.1 unless their own bind settings
-# change. Host networking does not add a firewall accept rule for HTTP_PORT.
+# SFTP. PHP-FPM listens on 127.0.0.1:PHP_FPM_PORT. HTTP_BIND=0.0.0.0 also
+# listens on IPv6 [::]. SFTP_BIND=0.0.0.0 does the same. Any other bind,
+# including 127.0.0.1, is that address only. Analytics, FTP, and SFTP stay
+# on 127.0.0.1 unless their own bind settings change. Host networking does
+# not add a firewall accept rule for HTTP_PORT.
 
 services:
   php:
@@ -30,15 +31,16 @@ services:
         max-file: "3"
     environment:
       TZ: ${TZ}
+      PHP_FPM_PORT: ${PHP_FPM_PORT:-9000}
     volumes:
       - "${WEB_CONTENT_DIR}:/var/www/html:${WEB_CONTENT_MODE}"
       - ./docker/php/conf.d/frontend.ini:/usr/local/etc/php/conf.d/frontend.ini:ro
-      - ./docker/php/zzz-listen.conf:/usr/local/etc/php-fpm.d/zzz-listen.conf:ro
+      - ./docker/php/zzz-listen.conf:/usr/local/etc/php-fpm.d/zzz-listen.conf.template:ro
       - ./docker/php/entrypoint.sh:/usr/local/bin/frontend-entrypoint.sh:ro
       - ./docker/php/healthz.php:/var/www/healthz.php:ro
     entrypoint: ["sh", "/usr/local/bin/frontend-entrypoint.sh"]
     healthcheck:
-      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', (int)getenv('PHP_FPM_PORT')) ? 0 : 1);"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -60,7 +62,8 @@ services:
       SERVER_NAME: ${SERVER_NAME}
       HTTP_BIND: ${HTTP_BIND}
       HTTP_PORT: ${HTTP_PORT}
-      NGINX_ENVSUBST_FILTER: ^SERVER_NAME$$
+      PHP_FPM_PORT: ${PHP_FPM_PORT:-9000}
+      NGINX_ENVSUBST_FILTER: ^(SERVER_NAME|PHP_FPM_PORT)$$
     entrypoint: ["sh", "/usr/local/bin/nginx-entrypoint.sh"]
     command: ["nginx", "-g", "daemon off;"]
     volumes:
