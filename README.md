@@ -24,6 +24,7 @@ Edit `.env` and `ftp-users` before starting. Both are gitignored, so passwords a
 | `WEB_CONTENT_MODE` | `ro` (default) or `rw` |
 | `HTTP_BIND`, `HTTP_PORT` | Host address and port nginx listens on |
 | `SERVER_NAME` | nginx `server_name` (`_` accepts any host) |
+| `PHP_FPM_PORT` | Port PHP-FPM listens on. The address stays `127.0.0.1`. nginx proxies `.php` to that port |
 | `TZ` | Log timestamps, PHP `date.timezone`, and the stats report |
 | `PHP_VERSION` | `php:<version>-fpm-alpine` and the PHP version mise installs |
 | `NGINX_IMAGE`, `GOACCESS_IMAGE`, `FTP_IMAGE`, `SFTP_IMAGE` | Web, analytics, FTP, and the local SFTP image tag |
@@ -75,7 +76,7 @@ mise run up
 
 ## Network
 
-nginx, PHP-FPM, GoAccess, the stats server, FTP, and SFTP share the host network namespace. nginx listens on `HTTP_BIND:HTTP_PORT`. When `HTTP_BIND` is `0.0.0.0`, it also listens on IPv6 `[::]` so other hosts can connect with either address family. Any other `HTTP_BIND`, including `127.0.0.1`, is that address only. The stats server listens on `ANALYTICS_BIND:ANALYTICS_PORT`. PHP-FPM listens on `127.0.0.1:9000` only, and nginx proxies `.php` there. FTP listens on `FTP_BIND:FTP_PORT`. SFTP listens on `SFTP_BIND:SFTP_PORT`. The SFTP default port is `2222`, not `22`, so it does not take the host's administrative SSH port. Analytics, FTP, and SFTP default to `127.0.0.1`. `SFTP_BIND=0.0.0.0` listens on every IPv4 interface and, when IPv6 is available, on `[::]`.
+nginx, PHP-FPM, GoAccess, the stats server, FTP, and SFTP share the host network namespace. nginx listens on `HTTP_BIND:HTTP_PORT`. When `HTTP_BIND` is `0.0.0.0`, it also listens on IPv6 `[::]` so other hosts can connect with either address family. Any other `HTTP_BIND`, including `127.0.0.1`, is that address only. The stats server listens on `ANALYTICS_BIND:ANALYTICS_PORT`. PHP-FPM listens on `127.0.0.1:PHP_FPM_PORT` only (default `9000`), and nginx proxies `.php` there. FTP listens on `FTP_BIND:FTP_PORT`. SFTP listens on `SFTP_BIND:SFTP_PORT`. The SFTP default port is `2222`, not `22`, so it does not take the host's administrative SSH port. Analytics, FTP, and SFTP default to `127.0.0.1`. `SFTP_BIND=0.0.0.0` listens on every IPv4 interface and, when IPv6 is available, on `[::]`.
 
 A private container network would make Docker set `net.ipv4.ip_unprivileged_port_start` while each container is created. Opening that sysctl fails on daemons where `/proc/sys` is restricted, including some rootless and nested setups, and the container never starts. Host networking does not create that private network namespace, so the sysctl is not set.
 
