@@ -30,6 +30,22 @@ if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
     exit 1
 fi
 
+fpm_port="${PHP_FPM_PORT:-}"
+if [ -z "$fpm_port" ]; then
+    echo "nginx: PHP_FPM_PORT is required" >&2
+    exit 1
+fi
+case "$fpm_port" in
+    *[!0-9]*)
+        echo "nginx: PHP_FPM_PORT must be an integer" >&2
+        exit 1
+        ;;
+esac
+if [ "$fpm_port" -lt 1 ] || [ "$fpm_port" -gt 65535 ]; then
+    echo "nginx: PHP_FPM_PORT must be between 1 and 65535" >&2
+    exit 1
+fi
+
 case "$bind" in
     '*')
         ;;

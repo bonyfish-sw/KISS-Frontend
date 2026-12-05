@@ -20,7 +20,7 @@ server {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /var/www/healthz.php;
         fastcgi_param SCRIPT_NAME /healthz.php;
-        fastcgi_pass 127.0.0.1:9000;
+        fastcgi_pass 127.0.0.1:${PHP_FPM_PORT};
     }
 
     location / {
@@ -31,7 +31,7 @@ server {
         try_files $uri =404;
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        fastcgi_pass 127.0.0.1:9000;
+        fastcgi_pass 127.0.0.1:${PHP_FPM_PORT};
         fastcgi_hide_header X-Powered-By;
         fastcgi_read_timeout 30s;
         fastcgi_buffers 16 16k;
