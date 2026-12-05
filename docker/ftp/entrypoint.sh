@@ -2,7 +2,7 @@
 # Check the operator's FTP settings, then start vsftpd.
 # Accounts are read from FTP_USERS_FILE, one per line:
 #   user:password[:uid[:directory]]
-# directory is relative to the mounted WEB_CONTENT_DIR (/srv/web).
+# directory is relative to the mounted FTP_UPLOAD_DIR (/srv/web).
 # The image entrypoint is /bin/start_vsftpd.sh. It reads USERS, ADDRESS,
 # MIN_PORT, and MAX_PORT, and applies CONF_* as vsftpd options.
 # A USERS entry is user|password|home|uid|gid, and entries are separated
@@ -120,7 +120,7 @@ validate_uid() {
     fi
 }
 
-# Sets home (/srv/web or /srv/web/<dir>) and dir_key (. for the content root).
+# Sets home (/srv/web or /srv/web/<dir>) and dir_key (. for the upload root).
 validate_dir() {
     d=$1
     while :; do
@@ -136,7 +136,7 @@ validate_dir() {
     fi
     case "$d" in
         /*)
-            fail "directory must be relative to WEB_CONTENT_DIR"
+            fail "directory must be relative to FTP_UPLOAD_DIR"
             ;;
     esac
     rest=$d
@@ -148,7 +148,7 @@ validate_dir() {
         esac
         case "$seg" in
             ''|.|..)
-                fail "directory must stay under WEB_CONTENT_DIR"
+                fail "directory must stay under FTP_UPLOAD_DIR"
                 ;;
             *[!A-Za-z0-9._-]*)
                 fail "directory may contain only letters, digits, dot, underscore, hyphen, and slashes"
@@ -159,8 +159,7 @@ validate_dir() {
     dir_key=$d
 }
 
-# Account directories are 755 so nginx and PHP can read files uploaded there.
-# The content root keeps the mode it already has.
+# Account directories are 755. The upload root keeps the mode it already has.
 prepare_home() {
     if [ "$home" = /srv/web ]; then
         return 0

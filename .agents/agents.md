@@ -51,7 +51,7 @@ Every service uses `network_mode: host`. Do not add a Compose network. A private
 
 PHP-FPM listens on `127.0.0.1` only, at `PHP_FPM_PORT` (default `9000`). nginx proxies an existing `.php` file to that same port. Any other request for a missing path returns 404.
 
-`WEB_CONTENT_DIR` is mounted into nginx and PHP-FPM. It is not copied into an image. The default `./public` is a placeholder page. `WEB_CONTENT_MODE` is `ro` unless it is set to `rw`. The FTP and SFTP services mount the same directory read-write.
+`WEB_CONTENT_DIR` is mounted into nginx and PHP-FPM. It is not copied into an image. The default `./public` is a placeholder page. `WEB_CONTENT_MODE` is `ro` unless it is set to `rw`. FTP uploads into `FTP_UPLOAD_DIR` and SFTP uploads into `SFTP_UPLOAD_DIR`. nginx does not serve those directories.
 
 `HTTP_BIND=0.0.0.0` listens on every IPv4 interface and, when IPv6 is available, on `[::]`. Any other `HTTP_BIND`, including `127.0.0.1`, is that address only. `SFTP_BIND=0.0.0.0` does the same. Analytics, FTP, and SFTP stay on `127.0.0.1` unless `ANALYTICS_BIND`, `FTP_BIND`, or `SFTP_BIND` changes. Host networking does not open the host firewall.
 
@@ -59,9 +59,9 @@ PHP-FPM listens on `127.0.0.1` only, at `PHP_FPM_PORT` (default `9000`). nginx p
 
 `analytics` rebuilds an HTML report from `NGINX_LOG_DIR/access.log` every `ANALYTICS_REFRESH_SECONDS` (1 to 60) and serves it on `ANALYTICS_BIND:ANALYTICS_PORT`. The default bind is loopback. The report includes client IP addresses.
 
-`ftp` is passive-mode vsftpd into `WEB_CONTENT_DIR`. Accounts are lines in the file named by `FTP_USERS_FILE`: `user:password[:uid[:directory]]`. `directory` is relative to `WEB_CONTENT_DIR`. When `uid` is omitted, the first free id from 1000 upward is used, and the group id matches it. `uid` must not be 0. A password may contain only letters, digits, and `.` `_` `@` `%` `+` `=` `,` `-` `!`. `FTP_PASV_ADDRESS` must be an address the client can open. The example password `change-me` is only for a server bound to localhost.
+`ftp` is passive-mode vsftpd into `FTP_UPLOAD_DIR`. Accounts are lines in the file named by `FTP_USERS_FILE`: `user:password[:uid[:directory]]`. `directory` is relative to `FTP_UPLOAD_DIR`. When `uid` is omitted, the first free id from 1000 upward is used, and the group id matches it. `uid` must not be 0. A password may contain only letters, digits, and `.` `_` `@` `%` `+` `=` `,` `-` `!`. `FTP_PASV_ADDRESS` must be an address the client can open. The example password `change-me` is only for a server bound to localhost.
 
-`sftp` is OpenSSH SFTP into `WEB_CONTENT_DIR`, not FTP. The default port is `2222`, not `22`, because host networking would otherwise bind the host's administrative SSH port. Set `SFTP_PASSWORD`, `SFTP_PUBLIC_KEY`, or both. `SFTP_PASSWORD` cannot contain whitespace. `SFTP_UID` and `SFTP_GID` must not be 0. The example password `change-me` is only for a server bound to localhost.
+`sftp` is OpenSSH SFTP into `SFTP_UPLOAD_DIR`, not FTP. The default port is `2222`, not `22`, because host networking would otherwise bind the host's administrative SSH port. Set `SFTP_PASSWORD`, `SFTP_PUBLIC_KEY`, or both. `SFTP_PASSWORD` cannot contain whitespace. `SFTP_UID` and `SFTP_GID` must not be 0. The example password `change-me` is only for a server bound to localhost.
 
 ## Conventions
 

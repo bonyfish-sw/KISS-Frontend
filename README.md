@@ -34,21 +34,23 @@ Edit `.env` and `ftp-users` before starting. Both are gitignored, so passwords a
 | `ANALYTICS_BIND`, `ANALYTICS_PORT` | Host address and port the stats page listens on |
 | `ANALYTICS_DATA_DIR` | Host path of the generated HTML report |
 | `ANALYTICS_REFRESH_SECONDS` | How often the report is rebuilt, from 1 to 60 |
+| `FTP_UPLOAD_DIR` | Host directory the FTP server uploads into. nginx does not serve it |
 | `FTP_BIND`, `FTP_PORT` | Host address and port of the FTP control connection |
 | `FTP_PASV_ADDRESS` | Address clients open for passive data connections |
 | `FTP_PASV_MIN`, `FTP_PASV_MAX` | Inclusive passive port range bound on the host |
 | `FTP_USERS_FILE` | Host path of the FTP accounts file. One account per line. The file is gitignored |
 | `SFTP_ALPINE_IMAGE` | Pinned Alpine base of the SFTP image Compose builds |
+| `SFTP_UPLOAD_DIR` | Host directory the SFTP server uploads into. nginx does not serve it |
 | `SFTP_BIND`, `SFTP_PORT` | Host address and port of OpenSSH SFTP. The default port is `2222`, not `22` |
 | `SFTP_USER`, `SFTP_PASSWORD` | Upload account. The password cannot contain whitespace. Empty when using only a key |
 | `SFTP_PUBLIC_KEY` | One OpenSSH public key line, quoted. Empty when using only a password |
-| `SFTP_UID`, `SFTP_GID` | Owner of `WEB_CONTENT_DIR` and of files created over SFTP |
+| `SFTP_UID`, `SFTP_GID` | Owner of `SFTP_UPLOAD_DIR` and of files created over SFTP |
 | `SFTP_HOST_KEY_DIR` | Host path where SFTP host keys are generated and reused |
 | `COMPOSE_PROJECT_NAME` | Compose project name |
 
 ## Content directory
 
-This repository does not contain a website. `WEB_CONTENT_DIR` defaults to `./public`, which has a single placeholder page. Point it at your site's document root, either a path relative to this repository or an absolute path on the host. The directory is mounted into nginx and PHP-FPM. It is not copied into an image.
+This repository does not contain a website. `WEB_CONTENT_DIR` defaults to `./public`, which has a single placeholder page. Point it at your site's document root, either a path relative to this repository or an absolute path on the host. The directory is mounted into nginx and PHP-FPM. It is not copied into an image. FTP uploads go to `FTP_UPLOAD_DIR`. SFTP uploads go to `SFTP_UPLOAD_DIR`. nginx does not serve those directories.
 
 Files and directories need to be readable by the nginx and PHP users in the containers. `644` for files and `755` for directories is enough. The mount is read-only unless you set `WEB_CONTENT_MODE=rw`. PHP sessions use the container's `/tmp` and do not need the content directory to be writable.
 
@@ -142,7 +144,7 @@ The access log is still written. Raw lines are in `NGINX_LOG_DIR/access.log`.
 
 ## Upload files
 
-FTP is on when `ftp` is listed in `COMPOSE_PROFILES`. The example `.env` includes `ftp` and `sftp`. To turn FTP on later, add `ftp` to that list and start the stack again. Uploads are written into `WEB_CONTENT_DIR`, the same directory nginx and PHP serve. nginx and PHP keep the `WEB_CONTENT_MODE` mount. The FTP service mounts that directory read-write.
+FTP is on when `ftp` is listed in `COMPOSE_PROFILES`. The example `.env` includes `ftp` and `sftp`. To turn FTP on later, add `ftp` to that list and start the stack again. Uploads are written into `FTP_UPLOAD_DIR` (default `./data/ftp-upload`). The FTP service mounts that directory read-write. nginx serves `WEB_CONTENT_DIR` only and does not mount `FTP_UPLOAD_DIR`.
 
 Accounts come from the file named by `FTP_USERS_FILE` (default `./ftp-users`). Copy `ftp-users.example` to that path before the first start. The copy is gitignored. Mode `600` is enough. If the path is missing at start, Docker creates a directory there and the server refuses to start; remove that directory and copy the example file.
 
@@ -155,9 +157,9 @@ user:password:uid:directory
 user:password::directory
 ```
 
-`user` starts with a letter and then contains only letters, digits, underscore, or hyphen. `password` may contain only letters, digits, and `.` `_` `@` `%` `+` `=` `,` `-` `!`. `uid`, when set, is a positive integer and is unique in the file. The group id is that same number. When `uid` is omitted, the server assigns the first free id from 1000 upward. `directory` is a relative path under `WEB_CONTENT_DIR`. Omit it to use `WEB_CONTENT_DIR` itself. `user:password::directory` sets a directory and lets the server choose the uid. Two accounts cannot use the same directory. `..` and an absolute path are rejected. A path component may contain letters, digits, dot, underscore, and hyphen.
+`user` starts with a letter and then contains only letters, digits, underscore, or hyphen. `password` may contain only letters, digits, and `.` `_` `@` `%` `+` `=` `,` `-` `!`. `uid`, when set, is a positive integer and is unique in the file. The group id is that same number. When `uid` is omitted, the server assigns the first free id from 1000 upward. `directory` is a relative path under `FTP_UPLOAD_DIR`. Omit it to use `FTP_UPLOAD_DIR` itself. `user:password::directory` sets a directory and lets the server choose the uid. Two accounts cannot use the same directory. `..` and an absolute path are rejected. A path component may contain letters, digits, dot, underscore, and hyphen.
 
-The example file defines `upload` with password `change-me` and no directory, so that account writes into `WEB_CONTENT_DIR`. An account with no directory can also write in the other accounts' directories. Set a directory on every account when they should stay separated. An account whose directory is `editors` writes only there. The client path is still `/page.html`; the file is stored at `WEB_CONTENT_DIR/editors/page.html`.
+The example file defines `upload` with password `change-me` and no directory, so that account writes into `FTP_UPLOAD_DIR`. An account with no directory can also write in the other accounts' directories. Set a directory on every account when they should stay separated. An account whose directory is `editors` writes only there. The client path is still `/page.html`; the file is stored at `FTP_UPLOAD_DIR/editors/page.html`.
 
 The server is `delfer/alpine-ftp-server` (Alpine, vsftpd 3.0.5, pinned by digest in `FTP_IMAGE`). It listens on `FTP_BIND:FTP_PORT`. The default is `127.0.0.1:2121`.
 
@@ -165,7 +167,7 @@ Clients have to use passive mode. vsftpd answers the control connection, then te
 
 `FTP_PASV_ADDRESS` must be an address the client can actually open. The default matches a client on this machine. If you set `FTP_BIND` to an address other machines can reach, set `FTP_PASV_ADDRESS` to that same address and allow `FTP_PORT` plus the passive range through the host firewall. Replace the example password before doing that. `change-me` is only for a server bound to localhost.
 
-The account's uid owns its directory, so it can create files. Files already there keep their owners. New files are mode `644`, and an account directory created for a relative path is mode `755`, which nginx and PHP can read. The content root keeps the mode it already has.
+The account's uid owns its directory, so it can create files. Files already there keep their owners. New files are mode `644`, and an account directory created for a relative path is mode `755`. `FTP_UPLOAD_DIR` keeps the mode it already has.
 
 From this machine, with the example account:
 
@@ -175,7 +177,7 @@ curl --ftp-pasv -T page.html "ftp://127.0.0.1:2121/page.html" --user "upload:cha
 
 `curl` is asked for passive mode explicitly. FileZilla's passive setting and `ftp -p` are the same thing. Active mode is not configured: the server would have to connect back to the client, and that is not set up.
 
-The uploaded file is served at `http://127.0.0.1:${HTTP_PORT}/page.html`. A file from the `editors` account is served at `http://127.0.0.1:${HTTP_PORT}/editors/page.html`.
+The uploaded file is stored at `FTP_UPLOAD_DIR/page.html`. A file from the `editors` account is stored at `FTP_UPLOAD_DIR/editors/page.html`. nginx does not serve `FTP_UPLOAD_DIR`.
 
 To turn FTP off, remove `ftp` from `COMPOSE_PROFILES` and run:
 
@@ -191,13 +193,13 @@ Compose builds the image from `docker/sftp` (`SFTP_ALPINE_IMAGE`, Alpine OpenSSH
 
 The port is 2222, not 22. The stack uses the host network, so sshd binds that port on the host. Port 22 is where the machine's own SSH daemon usually listens for administration. Using it here would collide with that daemon. 2222 is the usual alternate, and it is not a privileged port.
 
-The account is chrooted. Its login directory is `WEB_CONTENT_DIR`, so a file you put there is served at the same path on the site. nginx and PHP keep the `WEB_CONTENT_MODE` mount. The SFTP service mounts that directory read-write.
+The account is chrooted. Its login directory is `SFTP_UPLOAD_DIR` (default `./data/sftp-upload`). The SFTP service mounts that directory read-write. nginx serves `WEB_CONTENT_DIR` only and does not mount `SFTP_UPLOAD_DIR`.
 
 `SFTP_BIND=127.0.0.1` accepts connections on loopback only. `SFTP_BIND=0.0.0.0` listens on every IPv4 interface and, when IPv6 is available, on `[::]`. Any other address is that address only. SFTP uses one TCP connection. There is no passive port range. Host networking does not open the firewall. Allow `SFTP_PORT` before clients on other machines connect. Replace `SFTP_PASSWORD` before doing that. The example value `change-me` is only for a server bound to localhost.
 
 Set `SFTP_PASSWORD`, `SFTP_PUBLIC_KEY`, or both. `SFTP_PUBLIC_KEY` is one OpenSSH public key line (`ssh-ed25519`, `ssh-rsa`, or `ecdsa-sha2-*`). Quote it in `.env`. Leave it empty to use only the password. Clear `SFTP_PASSWORD` to use only the key. The password cannot contain whitespace. Do not commit a real password. `.env` is gitignored.
 
-`SFTP_UID` and `SFTP_GID` (default `1000:1000`) own the `WEB_CONTENT_DIR` directory so the account can create files. Files already there keep their owners. New files are created with umask `022`, so a normal upload is mode `644`, which nginx and PHP can read.
+`SFTP_UID` and `SFTP_GID` (default `1000:1000`) own the `SFTP_UPLOAD_DIR` directory so the account can create files. Files already there keep their owners. New files are created with umask `022`, so a normal upload is mode `644`.
 
 Host keys are generated on first start in `SFTP_HOST_KEY_DIR` (default `./data/sftp`, gitignored with the rest of `data/`) and reused after a restart. The first client connection is asked to trust that key.
 
@@ -207,9 +209,7 @@ From this machine, with the example settings:
 sftp -P 2222 -o StrictHostKeyChecking=accept-new upload@127.0.0.1
 ```
 
-The password is `change-me`. At the `sftp>` prompt, `put page.html` writes `WEB_CONTENT_DIR/page.html`.
-
-The uploaded file is served at `http://127.0.0.1:${HTTP_PORT}/page.html`.
+The password is `change-me`. At the `sftp>` prompt, `put page.html` writes `SFTP_UPLOAD_DIR/page.html`. nginx does not serve that directory.
 
 With your public key in `SFTP_PUBLIC_KEY` and `SFTP_PASSWORD` empty:
 

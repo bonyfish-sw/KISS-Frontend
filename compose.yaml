@@ -1,7 +1,8 @@
 # Frontend-only PHP. nginx serves files and proxies .php to PHP-FPM on
 # 127.0.0.1 at PHP_FPM_PORT. Visitor stats are optional (profile "analytics").
-# FTP upload into WEB_CONTENT_DIR is optional (profile "ftp").
-# SFTP upload into the same directory is optional (profile "sftp").
+# FTP upload into FTP_UPLOAD_DIR is optional (profile "ftp").
+# SFTP upload into SFTP_UPLOAD_DIR is optional (profile "sftp").
+# nginx serves WEB_CONTENT_DIR only.
 #
 # Every service uses the host network. A private network makes the daemon set
 # net.ipv4.ip_unprivileged_port_start while runc creates the container, and
@@ -158,8 +159,8 @@ services:
       FTP_USERS_FILE: /etc/ftp/users
     entrypoint: ["sh", "/usr/local/bin/ftp-entrypoint.sh"]
     volumes:
-      # Read-write even when WEB_CONTENT_MODE is ro. nginx and PHP keep their own mount.
-      - "${WEB_CONTENT_DIR}:/srv/web"
+      # Upload root only. nginx and PHP keep the WEB_CONTENT_DIR mount.
+      - "${FTP_UPLOAD_DIR:-./data/ftp-upload}:/srv/web"
       - "${FTP_USERS_FILE:?set FTP_USERS_FILE to the accounts file}:/etc/ftp/users:ro"
       - ./docker/ftp/entrypoint.sh:/usr/local/bin/ftp-entrypoint.sh:ro
     healthcheck:
@@ -195,8 +196,8 @@ services:
       SFTP_GID: ${SFTP_GID}
     entrypoint: ["sh", "/usr/local/bin/sftp-entrypoint.sh"]
     volumes:
-      # Read-write even when WEB_CONTENT_MODE is ro. nginx and PHP keep their own mount.
-      - "${WEB_CONTENT_DIR}:/srv/sftp-root/web"
+      # Upload root only. nginx and PHP keep the WEB_CONTENT_DIR mount.
+      - "${SFTP_UPLOAD_DIR:-./data/sftp-upload}:/srv/sftp-root/web"
       - "${SFTP_HOST_KEY_DIR}:/etc/ssh/host"
       - ./docker/sftp/entrypoint.sh:/usr/local/bin/sftp-entrypoint.sh:ro
     healthcheck:

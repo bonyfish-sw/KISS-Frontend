@@ -1,8 +1,9 @@
 #!/bin/sh
 # Check the operator's SFTP settings, then start OpenSSH sshd.
-# Uploads land in /srv/sftp-root/web, the WEB_CONTENT_DIR mount.
+# Uploads land in /srv/sftp-root/web, the SFTP_UPLOAD_DIR mount.
 # OpenSSH refuses a writable chroot, so the chroot is the root-owned parent
-# and internal-sftp starts in /web. That directory is the site document root.
+# and internal-sftp starts in /web. That directory is the SFTP upload root.
+# nginx serves WEB_CONTENT_DIR and does not mount this path.
 set -eu
 
 fail() {
@@ -77,7 +78,7 @@ if [ -z "$pass" ] && [ -z "$pubkey" ]; then
 fi
 
 if [ ! -d /srv/sftp-root/web ]; then
-    fail "WEB_CONTENT_DIR is not mounted at /srv/sftp-root/web"
+    fail "SFTP_UPLOAD_DIR is not mounted at /srv/sftp-root/web"
 fi
 if [ ! -d /etc/ssh/host ]; then
     fail "SFTP_HOST_KEY_DIR is not mounted at /etc/ssh/host"
