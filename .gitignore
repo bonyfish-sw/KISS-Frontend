@@ -6,5 +6,5 @@
 # FTP accounts. Copy ftp-users.example to the path in FTP_USERS_FILE.
 /ftp-users
 
-# Nginx access logs and the on-host analytics report.
+# Nginx access logs, the analytics report, SFTP host keys, and upload roots.
 data/
